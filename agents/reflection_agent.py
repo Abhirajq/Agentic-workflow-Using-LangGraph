@@ -1,44 +1,40 @@
-# agents/reflection_agent.py
-from langchain.chat_models import ChatOpenAI
-from langchain.prompts import ChatPromptTemplate
+from langchain_core.prompts import ChatPromptTemplate
 
-llm = ChatOpenAI(model="gpt-3.5-turbo")
+from agents import llm
+
+# Execution rounds in total: the first attempt plus one retry of the revised tasks.
+MAX_ROUNDS = 2
 
 prompt = ChatPromptTemplate.from_messages([
-    ("system", "You are a reflection agent. Review the task result and provide feedback. If the result is bad or incomplete, suggest how to fix or retry."),
-    ("human", "Task: {task}\nResult: {result}\nShould we retry or revise?")
+    ("system", "You are a reflection agent. A sub-task failed or only produced a placeholder result. "
+               "Rewrite it as one clearer sub-task that can be retried. Reply with the rewritten sub-task only."),
+    ("human", "Task: {task}\nResult: {result}"),
 ])
 
+
 def reflect_agent(state):
-    tasks = state.get("tasks", [])
-    revised_tasks = []
+    """Ask the model to rewrite failed or placeholder tasks, while retries remain."""
+    if state.get("round", 0) >= MAX_ROUNDS:
+        return {}
 
-    for task in tasks:
-        if task["status"] == "complete":
-            # Assume okay, but reflect anyway
-            revised_tasks.append(task)
-        elif task["status"] == "failed" or task["result"] == "This sub-task was executed. No specific tool matched, so a placeholder result is returned.":
-            # Ask the reflection agent
-            chain = prompt | llm
-            feedback = chain.invoke({
-                "task": task["description"],
-                "result": task["result"]
-            })
-            suggestion = feedback.content.strip()
-
-            # Add retry with modified task
-            new_description = suggestion.replace("Revised Task:", "").strip()
-            revised_tasks.append({
+    tasks = []
+    for task in state.get("tasks", []):
+        if task["status"] in ("failed", "needs_review"):
+            feedback = (prompt | llm.get_llm()).invoke({"task": task["description"], "result": task["result"]})
+            tasks.append({
+                **task,
                 "id": task["id"] + "-r",
-                "step": task["step"],
-                "description": new_description,
+                "description": feedback.content.strip().removeprefix("Revised Task:").strip(),
                 "status": "pending",
-                "result": None
+                "result": None,
             })
         else:
-            revised_tasks.append(task)
+            tasks.append(task)
 
-    return {
-        **state,
-        "tasks": revised_tasks
-    }
+    return {"tasks": tasks}
+
+
+def should_retry(state):
+    """Loop back to the executor while rewritten tasks are waiting and retries remain."""
+    waiting = any(task["status"] == "pending" for task in state.get("tasks", []))
+    return "executor" if waiting and state.get("round", 0) < MAX_ROUNDS else "end"

@@ -1,21 +1,22 @@
-from utils.helpers import run_tool
+from utils.helpers import is_placeholder, run_tool
+
 
 def tool_agent(state):
-    tasks = state.get("tasks", [])
-    completed = []
+    """Run every pending task through the tools. Finished tasks are left as they are."""
+    tasks = []
+    for task in state.get("tasks", []):
+        if task["status"] != "pending":
+            tasks.append(task)
+            continue
 
-    for task in tasks:
+        task = dict(task)
         try:
-            task_result = run_tool(task["description"])
-            task["status"] = "complete"
-            task["result"] = task_result
-        except Exception as e:
+            result = run_tool(task["description"])
+            task["result"] = result
+            task["status"] = "needs_review" if is_placeholder(result) else "complete"
+        except Exception as error:
             task["status"] = "failed"
-            task["result"] = f"Error: {str(e)}"
-        completed.append(task)
+            task["result"] = f"Error: {error}"
+        tasks.append(task)
 
-    return {
-        **state,
-        "tasks": completed
-    }
-
+    return {"tasks": tasks, "round": state.get("round", 0) + 1}

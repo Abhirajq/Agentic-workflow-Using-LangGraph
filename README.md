@@ -1,109 +1,62 @@
-# README.md
+# Agentic Workflow using LangGraph
 
-# 🧠 Agentic Workflow using LangGraph
+A small plan → execute → reflect agent built with [LangGraph](https://github.com/langchain-ai/langgraph) and LangChain. A planner model splits a request into sub-tasks, an executor runs each one through simple tools, and a reflection model rewrites tasks that failed or that no tool could handle. Rewritten tasks are retried once.
 
-This project implements an **agentic AI workflow** using [LangGraph](https://github.com/langchain-ai/langgraph), [LangChain](https://www.langchain.com/), and OpenAI's GPT models. It features autonomous planning, tool execution, and self-reflection using LLM agents, all orchestrated in a graph-based system.
+**Stack:** Python · LangGraph · LangChain · OpenAI API · pytest
 
----
+## How it works
 
-## 🚀 Features
-
-- **🔧 PlanAgent** – Splits complex user queries into atomic sub-tasks.
-- **⚙️ ToolAgent** – Executes sub-tasks using simple tools (math, explanation, etc.).
-- **🔁 Reflection Agent** – Adds feedback and retry logic for failed or weak tasks.
-- **🕸️ LangGraph** – Graph-based execution engine managing agent transitions.
-- **🌐 Streamlit UI** – User-friendly web interface for interaction.
-
----
-
-## 🗂️ Project Structure
 ```
-agentic-workflow-langgraph/
-├── agents/
-│   ├── plan_agent.py         # Task decomposition logic
-│   ├── tool_agent.py         # Sub-task execution logic
-│   └── reflection_agent.py   # Task review and retry logic
-├── utils/
-│   └── helpers.py            # Simulated tools (math, explanation, etc.)
-├── langgraph_workflow.py     # LangGraph workflow definition
-├── app.py                    # Streamlit web interface
-├── main.py                   # CLI runner (optional)
-├── requirements.txt          # Python dependencies
-├── .env                      # OpenAI API key (not committed)
-└── README.md                 # Project guide (this file)
+planner ──▶ executor ──▶ reflector ──▶ done
+               ▲             │
+               └── retry ────┘   (rewritten tasks, once)
 ```
 
----
+1. **Planner** (`agents/plan_agent.py`) asks the model to break the query into one sub-task per line, and strips list markers such as `1.` or `-`.
+2. **Executor** (`agents/tool_agent.py`) runs pending tasks through the tools in `utils/helpers.py`:
+   - **Calculator:** finds an arithmetic expression in the task and evaluates it with a safe parser. Only numbers and `+ - * / // % **` are allowed; `eval()` is never used.
+   - **Explain:** a placeholder that returns a template sentence.
+   - Anything else gets a placeholder result. Placeholder results are marked `needs_review`, and errors are marked `failed`.
+3. **Reflector** (`agents/reflection_agent.py`) asks the model to rewrite each `failed` or `needs_review` task as a clearer sub-task. While a retry remains, the graph loops back to the executor.
 
-## 🛠️ Setup Instructions
+The toolset is deliberately minimal: the calculator is the only real tool, so the project is mainly a demonstration of the graph's control flow.
 
-### 1. Clone the Repo
+## Run it
+
 ```bash
-git clone https://github.com/your-username/agentic-workflow-langgraph.git
-cd agentic-workflow-langgraph
-```
-
-### 2. Install Requirements
-```bash
+git clone https://github.com/Abhirajq/Agentic-workflow-Using-LangGraph.git
+cd Agentic-workflow-Using-LangGraph
+python -m venv .venv
+# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-### 3. Configure Environment
-Create a `.env` file:
-```env
-OPENAI_API_KEY=your_openai_key_here
-```
-
----
-
-## ▶️ Running the App
-
-### Option 1: CLI
-```bash
+cp .env.example .env    # then add your OPENAI_API_KEY
 python main.py
 ```
-You’ll be prompted to enter a query in the terminal.
 
-### Option 2: Streamlit Web UI
+The model defaults to `gpt-4o-mini`. Set `OPENAI_MODEL` in `.env` to change it.
+
+## Tests
+
+The tests replace the model with scripted replies, so they need no API key:
+
 ```bash
-streamlit run app.py
+pip install pytest
+pytest
 ```
 
-Then visit: [http://localhost:8501](http://localhost:8501)
+They cover the safe calculator, including attempts to run code, plus tool routing and the full graph: a rewritten task is retried and solved, and retries stop after the last round.
 
----
+## Project structure
 
-## 🌍 Hosting (Optional)
-You can deploy this app for free using [Streamlit Cloud](https://streamlit.io/cloud):
-1. Push the repo to GitHub.
-2. Go to Streamlit Cloud and link your repo.
-3. Set `app.py` as the entry point.
-4. Add your OpenAI key in the **Secrets** tab.
-
----
-
-## 📹 Deliverables (For Evaluation)
-- ✅ **GitHub Repo** (this)
-- ✅ **Hosted Streamlit App**
-- ✅ **Video Walkthrough** (5–10 mins showing workflow, code, and logic)
-
----
-
-## 💡 Example Queries
-Try these:
-- `Explain LangGraph and calculate 5 * (2 + 3)`
-- `What is RAG in AI and what is 20 * 4`  
-
----
-
-## 📚 License
-MIT License – free for personal and commercial use.
-
----
-
-## 🙌 Acknowledgments
-- [LangGraph](https://github.com/langchain-ai/langgraph)
-- [LangChain](https://www.langchain.com/)
-- [OpenAI](https://openai.com/)
-
-
+```
+agents/
+├── llm.py                Chat model, created on first use
+├── plan_agent.py         Task decomposition
+├── tool_agent.py         Runs pending tasks through the tools
+└── reflection_agent.py   Rewrites failed or placeholder tasks; retry decision
+utils/
+└── helpers.py            Tools: safe calculator, placeholder explainer
+langgraph_workflow.py     Graph definition
+main.py                   Command-line entry point
+tests/                    pytest suite
+```
